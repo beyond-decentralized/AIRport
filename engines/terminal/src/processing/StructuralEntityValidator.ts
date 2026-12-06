@@ -90,7 +90,7 @@ export class StructuralEntityValidator
 			}
 			operatedOnEntityIndicator[operationUniqueId] = true;
 
-			(record as IAirEntity).toBeCopied = false
+			(record as IAirEntity).copied = false
 			let repositoryAssignmentFromParentNeeded = false
 
 			for (const dbProperty of dbEntity.properties) {
@@ -345,7 +345,7 @@ as the Repository of the referencing (parent) record?
 
 
 		// Record will be copied into the Repository of the parent record
-		airEntity.toBeCopied = true
+		airEntity.copied = true
 	}
 
 	protected isRepositoryColumnAndNewRepositoryNeed<E>(
