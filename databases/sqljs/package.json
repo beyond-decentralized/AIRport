@@ -11,7 +11,7 @@
     "@airport/terminal": "workspace:../../engines/terminal",
     "@airport/terminal-map": "workspace:../../apis/terminal-map",
     "@airport/tower": "workspace:../../engines/tower",
-    "sql.js": "../../../node_modules/sql.js",
+    "sql.js": "workspace:../../../node_modules/sql.js",
     "rxjs": "workspace:../../../node_modules/rxjs",
     "uuid": "workspace:../../../node_modules/uuid"
   },

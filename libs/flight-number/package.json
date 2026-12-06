@@ -6,7 +6,7 @@
     "@airport/aviation-communication": "workspace:../../apis/aviation-communication",
     "@airport/direction-indicator": "workspace:../../libs/direction-indicator",
     "@airport/ground-control": "workspace:../../apis/ground-control",
-    "@airport/holding-pattern": "../../schemas/holding-pattern",
+    "@airport/holding-pattern": "workspace:../../schemas/holding-pattern",
     "@airport/tarmaq-dao": "workspace:../../ORMs/tarmaq/dao",
     "@airport/tarmaq-query": "workspace:../../ORMs/tarmaq/query",
     "@airport/terminal-map": "workspace:../../apis/terminal-map",
