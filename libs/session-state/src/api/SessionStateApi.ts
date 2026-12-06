@@ -15,6 +15,7 @@ export class SessionStateApi {
 
         return {
             _localId: null,
+            sha1sum: null,
             username: userAccount.username,
             accountPublicSigningKey: userAccount.accountPublicSigningKey
         }
