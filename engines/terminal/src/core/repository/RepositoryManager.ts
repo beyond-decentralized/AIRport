@@ -28,7 +28,7 @@ import {
 	ITransactionContext,
 } from '@airport/terminal-map'
 import { v4 as guidv4 } from "uuid";
-import { Dictionary, IAppTrackerUtils, IRepository, IUserAccount, Repository_Internal, Repository_IsPublic, UpdateState } from '@airport/ground-control'
+import { AgeSuitability, Dictionary, IAppTrackerUtils, IRepository, IUserAccount, Repository_Internal, Repository_IsPublic, UpdateState } from '@airport/ground-control'
 
 /**
  * Created by Papa on 2/12/2017.
@@ -66,6 +66,7 @@ export class RepositoryManager
 	terminalStore: ITerminalStore
 
 	async createRepository(
+		ageSuitability: AgeSuitability,
 		repositoryName: string,
 		internal: Repository_Internal,
 		isPublic: Repository_IsPublic,
@@ -98,6 +99,7 @@ already contains a new repository.`)
 		}
 
 		let repository = await this.createRepositoryRecord(
+			ageSuitability,
 			repositoryName,
 			repositoryGUID,
 			userAccount,
@@ -170,6 +172,7 @@ already contains a new repository.`)
 	}
 
 	private async createRepositoryRecord(
+		ageSuitability: AgeSuitability,
 		name: string,
 		GUID: string,
 		userAccount: IUserAccount,
@@ -180,7 +183,7 @@ already contains a new repository.`)
 	): Promise<IRepository> {
 		const repository: IRepository = {
 			_localId: null,
-			ageSuitability: 0,
+			ageSuitability,
 			createdAt: new Date(),
 			fullApplicationName: applicationFullName,
 			immutable: false,

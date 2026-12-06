@@ -1,6 +1,6 @@
 import { Api } from "@airport/air-traffic-control";
 import { IContext, Inject, Injected } from "@airport/direction-indicator";
-import { IRepository, Repository_GUID, Repository_IsPublic } from '@airport/ground-control';
+import { AgeSuitability, IRepository, Repository_GUID, Repository_IsPublic } from '@airport/ground-control';
 import { IRepositoryManager } from '@airport/terminal-map';
 import { Observable, map } from "rxjs";
 import { RepositoryDao, RepositoryMemberDao } from "../../dao/dao";
@@ -46,15 +46,16 @@ export class RepositoryApi {
 
     @Api()
     async create(
+        ageSuitability: AgeSuitability,
         repositoryName: string,
         isPublic?: Repository_IsPublic
     ): Promise<IRepository> {
         if (isPublic === undefined) {
             isPublic = false
         }
-        let context: IContext = arguments[2]
+        let context: IContext = arguments[3]
         return await this.repositoryManager.createRepository(
-            repositoryName, false, isPublic, context)
+            ageSuitability, repositoryName, false, isPublic, context)
     }
 
     @Api()
