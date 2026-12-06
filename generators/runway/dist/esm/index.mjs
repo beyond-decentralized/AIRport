@@ -1273,7 +1273,7 @@ var EntityState$1;
     // Originally it was PARENT_SCHEMA_ID and was meant for @ManyToOne() references
     // when nothing is returned except for the id fields of the relation, however
     // this schenario was sufficiently covered by STUB - id's only stub.  Now it's
-    // PARENT_SCHEMA_ID and currently used only for save operations
+    // FROM_ANOTHER_APP and currently used only for save operations
     // when the entity referenced via the relation belongs to another application.
     // This is because save does not allow to peristance of records across application
     // boundaries (that should be done via an @Api() which will run validation and
@@ -1281,8 +1281,8 @@ var EntityState$1;
     // In that case we want to keep the ID of the record from another application
     // so that it can be saved in the record of the current application that is
     // referencing it.
-    EntityState["PARENT_SCHEMA_ID"] = "PARENT_SCHEMA_LID";
-    // A "Pass through object" is an existing that is present in the object graph
+    EntityState["FROM_ANOTHER_APP"] = "PARENT_SCHEMA_LID";
+    // A "Pass through object" is an existing object that is present in the object graph
     // but no operations are performed on it
     EntityState["PASS_THROUGH"] = "PASS_THROUGH";
     // An "Id's only" stub
@@ -2819,6 +2819,10 @@ the following decorators to the property definition:
 @DbDate()
 @DbNumer()
 @DbString()
+
+If you are adding a transient field add the following decorator:
+
+@Transient()
 `);
             return null;
         }
@@ -15675,12 +15679,12 @@ class RepositoryApi {
     async findRepository(repositoryGUID) {
         return await this.repositoryDao.findRepository(repositoryGUID, arguments[1]);
     }
-    async create(repositoryName, isPublic) {
+    async create(ageSuitability, repositoryName, isPublic) {
         if (isPublic === undefined) {
             isPublic = false;
         }
-        let context = arguments[2];
-        return await this.repositoryManager.createRepository(repositoryName, false, isPublic, context);
+        let context = arguments[3];
+        return await this.repositoryManager.createRepository(ageSuitability, repositoryName, false, isPublic, context);
     }
     async setUiEntryUri(uiEntryUri, repository) {
         await this.repositoryManager.setUiEntryUri(uiEntryUri, repository, arguments[2]);
@@ -22869,6 +22873,10 @@ const APPLICATION$3 = {
                                 "parameters": [
                                     {
                                         "isRest": false,
+                                        "text": "ageSuitability: AgeSuitability"
+                                    },
+                                    {
+                                        "isRest": false,
                                         "text": "repositoryName: string"
                                     },
                                     {
@@ -28893,6 +28901,8 @@ function __decorate$1(decorators, target, key, desc) {
 let KeyRing = class KeyRing extends InternalAirEntity {
     constructor() {
         super(...arguments);
+        // FIXME: make non-nullable once implemented
+        this.email = null;
         this.repositoryKeys = [];
     }
 };
@@ -28917,6 +28927,10 @@ KeyRing = __decorate$1([
 ], KeyRing);
 
 let RepositoryKey = class RepositoryKey extends InternalAirEntity {
+    constructor() {
+        super(...arguments);
+        this.encryptionKey = null;
+    }
 };
 __decorate$1([
     Column(),
@@ -29060,7 +29074,7 @@ let KeyRingManager = class KeyRingManager {
             const userSession = await this.terminalSessionManager.getUserSession();
             userSession.keyRing = keyRing;
             const repository = await this.repositoryManager
-                .createRepository('Key ring', true, false, keyRingContext);
+                .createRepository(18, 'Key ring', true, false, keyRingContext);
             keyRing.repository = repository;
             await this.keyRingDao.save(keyRing, keyRingContext);
         }
@@ -36198,7 +36212,7 @@ class RepositoryLoader {
 
 // import is reserved for Application use
 class RepositoryManager {
-    async createRepository(repositoryName, internal, isPublic, context) {
+    async createRepository(ageSuitability, repositoryName, internal, isPublic, context) {
         const userSession = await this.terminalSessionManager.getUserSession();
         let haveUserSession = userSession.currentRootTransaction
             && userSession.currentTransaction;
@@ -36221,7 +36235,7 @@ already contains a new repository.`);
         else {
             applicationFullName = context.applicationFullName;
         }
-        let repository = await this.createRepositoryRecord(repositoryName, repositoryGUID, userAccount, applicationFullName, internal, isPublic, context);
+        let repository = await this.createRepositoryRecord(ageSuitability, repositoryName, repositoryGUID, userAccount, applicationFullName, internal, isPublic, context);
         if (haveUserSession) {
             userSession.currentRootTransaction.newRepository = repository;
         }
@@ -36253,10 +36267,10 @@ already contains a new repository.`);
     setUpdateState(repository, updateState) {
         throw new Error(`not implemented`);
     }
-    async createRepositoryRecord(name, GUID, userAccount, applicationFullName, internal, isPublic, context) {
+    async createRepositoryRecord(ageSuitability, name, GUID, userAccount, applicationFullName, internal, isPublic, context) {
         const repository = {
             _localId: null,
-            ageSuitability: 0,
+            ageSuitability,
             createdAt: new Date(),
             fullApplicationName: applicationFullName,
             immutable: false,
@@ -38917,7 +38931,7 @@ class DependencyGraphResolver {
              * has no associated operations or child entities of
              * it's own).
              */
-            const { isCreate, isDelete, isParentSchemaId, isPassThrough, isStub, isUpdate } = this.entityStateManager
+            const { isCreate, isDelete, isFromAnotherApp, isPassThrough, isStub, isUpdate } = this.entityStateManager
                 .getEntityStateTypeAsFlags(entity, dbEntity);
             if (isStub) {
                 // No processing is needed
@@ -38944,7 +38958,7 @@ Entity "${this.entityStateManager.getUniqueIdFieldName()}":  ${operationUniqueId
                 if (dependencyGraphNode) {
                     isExistingNode = true;
                 }
-                else if (!isParentSchemaId && !deleteByCascade) {
+                else if (!isFromAnotherApp && !deleteByCascade) {
                     dependencyGraphNode = {
                         circleTraversedFor: {},
                         dbEntity,
@@ -38957,7 +38971,7 @@ Entity "${this.entityStateManager.getUniqueIdFieldName()}":  ${operationUniqueId
                     allProcessedNodes.push(dependencyGraphNode);
                     operatedOnEntities[operationUniqueId] = dependencyGraphNode;
                 }
-                if (!isParentSchemaId && !isDelete) {
+                if (!isFromAnotherApp && !isDelete) {
                     if (dependsOn && !isDelete) {
                         const dependsOnOUID = this.entityStateManager.getOperationUniqueId(dependsOn.entity);
                         if (!dependencyGraphNode.dependsOnByOUID[dependsOnOUID]
@@ -39003,7 +39017,7 @@ Entity "${this.entityStateManager.getUniqueIdFieldName()}":  ${operationUniqueId
                         }
                         const parentState = this.entityStateManager
                             .getEntityStateTypeAsFlags(propertyValue, dbRelation.relationEntity);
-                        if (parentState.isParentSchemaId) {
+                        if (parentState.isFromAnotherApp) {
                             continue;
                         }
                         if (parentState.isDelete) {
@@ -39047,7 +39061,7 @@ Entity "${this.entityStateManager.getUniqueIdFieldName()}":  ${operationUniqueId
                     const dbEntity = dbRelation.relationEntity;
                     const previousDbEntity = context.dbEntity;
                     context.dbEntity = dbEntity;
-                    const childDependencyLinkedNodes = this.getEntitiesToPersist(relatedEntities, operatedOnEntities, operatedOnPassThroughs, context, fromDependencyForChild, !isParentSchemaId && !isDelete && isDependency ? dependencyGraphNode : null, childDeleteByCascade);
+                    const childDependencyLinkedNodes = this.getEntitiesToPersist(relatedEntities, operatedOnEntities, operatedOnPassThroughs, context, fromDependencyForChild, !isFromAnotherApp && !isDelete && isDependency ? dependencyGraphNode : null, childDeleteByCascade);
                     allProcessedNodes = allProcessedNodes.concat(childDependencyLinkedNodes);
                     context.dbEntity = previousDbEntity;
                 }
@@ -39241,7 +39255,7 @@ class EntityGraphReconstructor {
              * entity stubs that are needed structurally to get to
              * other entities.
              */
-            let { isParentSchemaId, isStub } = this.entityStateManager
+            let { isFromAnotherApp, isStub } = this.entityStateManager
                 .getEntityStateTypeAsFlags(entity, dbEntity);
             let entityCopy = {};
             entityCopy[this.entityStateManager.getUniqueIdFieldName()]
@@ -39253,7 +39267,7 @@ class EntityGraphReconstructor {
                 = entityCopy;
             if (isParentEntity) {
                 this.entityStateManager.markAsOfParentSchema(entityCopy);
-                isParentSchemaId = true;
+                isFromAnotherApp = true;
             }
             for (const dbProperty of dbEntity.properties) {
                 let propertyValue = entity[dbProperty.name];
@@ -39292,8 +39306,8 @@ for ${dbEntity.name}.${dbProperty.name}`);
                     context.dbEntity = dbRelation.relationEntity;
                     let propertyCopyValue;
                     if (propertyValue) {
-                        propertyCopyValue = this.linkEntityGraph(relatedEntities, entitiesByOperationIndex, isParentSchemaId || relationIsFromParentSchema, context);
-                        if (isParentSchemaId || relationIsFromParentSchema) {
+                        propertyCopyValue = this.linkEntityGraph(relatedEntities, entitiesByOperationIndex, isFromAnotherApp || relationIsFromParentSchema, context);
+                        if (isFromAnotherApp || relationIsFromParentSchema) {
                             for (const propertyCopyValueEntry of propertyCopyValue) {
                                 const operationUniqueId = this.entityStateManager
                                     .getOperationUniqueId(propertyCopyValueEntry);
@@ -39324,7 +39338,7 @@ for ${dbEntity.name}.${dbProperty.name}`);
         return results;
     }
     checkPropertyParentEntityStatus(propertyCopyValue) {
-        if (!this.entityStateManager.isParentSchemaId(propertyCopyValue)
+        if (!this.entityStateManager.isFromAnotherApp(propertyCopyValue)
             && !this.entityStateManager.isPassThrough(propertyCopyValue)) {
             throw new Error(`Parent Ids may only contain relations that are themselves Parent Ids or Pass-Though objects.`);
         }
@@ -39731,13 +39745,13 @@ class StructuralEntityValidator {
 					Please use non-entity operations (like 'insert' or 'updateWhere') instead.`);
         }
         let haveRootRelationRecord = !!rootRelationRecord;
-        const levelObjectRepositoryMapByGUID = new Map();
+        const objectLevelRepositoryMapByGUID = new Map();
         for (const record of records) {
             if (!haveRootRelationRecord) {
                 rootRelationRecord = record;
             }
-            const { isCreate, isParentSchemaId, isPassThrough, isStub } = this.entityStateManager.getEntityStateTypeAsFlags(record, dbEntity);
-            if (isParentSchemaId) {
+            const { isCreate, isFromAnotherApp, isPassThrough, isStub } = this.entityStateManager.getEntityStateTypeAsFlags(record, dbEntity);
+            if (isFromAnotherApp) {
                 // No processing is needed (already covered by id check)
                 continue;
             }
@@ -39747,6 +39761,7 @@ class StructuralEntityValidator {
                 continue;
             }
             operatedOnEntityIndicator[operationUniqueId] = true;
+            record.copied = false;
             let repositoryAssignmentFromParentNeeded = false;
             for (const dbProperty of dbEntity.properties) {
                 let propertyValue = record[dbProperty.name];
@@ -39759,105 +39774,8 @@ class StructuralEntityValidator {
                  * a @ManyToOne, so we need to check
                  */
                 if (dbProperty.relation && dbProperty.relation.length) {
-                    const dbRelation = dbProperty.relation[0];
-                    let relatedEntities = null;
-                    let relationIsOneToMany = false;
-                    let isRelationNullable = true;
-                    switch (dbRelation.relationType) {
-                        case EntityRelationType.MANY_TO_ONE:
-                            // Id columns are for the parent (currently processed) entity and must be
-                            // checked as part of this entity
-                            if (dbProperty.isId) {
-                                let isMissingRepositoryProperty = false;
-                                this.applicationUtils.forEachColumnOfRelation(dbRelation, record, (dbColumn, columnValue, _propertyNameChains) => {
-                                    if (dbColumn.notNull) {
-                                        isRelationNullable = false;
-                                    }
-                                    if (this.isRepositoryColumnAndNewRepositoryNeed(dbEntity, dbProperty, dbColumn, isCreate, record, columnValue, context)) {
-                                        isMissingRepositoryProperty = true;
-                                    }
-                                    else if (this.applicationUtils.isRepositoryId(dbColumn.name)) {
-                                        const repository = record[dbProperty.name];
-                                        if (!repository._localId || !repository.GUID) {
-                                            throw new Error(`Repository must have a _localId and GUID assigned:
-hence, it must an existing repository that exists locally.`);
-                                        }
-                                        if (!levelObjectRepositoryMapByGUID.has(repository.GUID)) {
-                                            levelObjectRepositoryMapByGUID.set(repository.GUID, repository);
-                                            if (depth == 1) {
-                                                topLevelObjectRepositories.push(repository);
-                                            }
-                                        }
-                                    }
-                                }, false);
-                                if (isMissingRepositoryProperty) {
-                                    // TODO: document that creating a new repository will automatically
-                                    // populate it in all objects passed to save that don't have a
-                                    // repository record reference
-                                    // TODO: document that if no new repository record is created
-                                    // then a top level object must have a repository record reference.
-                                    // Then all nested records without a repository record reference
-                                    // will have that repository assigned
-                                    if (!context.rootTransaction.newRepository) {
-                                        repositoryAssignmentFromParentNeeded = true;
-                                        missingRepositoryRecords.push({
-                                            record,
-                                            repositoryPropertyName: dbProperty.name
-                                        });
-                                    }
-                                    else {
-                                        record[dbProperty.name] = context.rootTransaction.newRepository;
-                                    }
-                                }
-                            }
-                            if (fromOneToMany) {
-                                const parentOneToManyElems = parentRelationProperty.relation[0].oneToManyElems;
-                                const parentMappedBy = parentOneToManyElems ? parentOneToManyElems.mappedBy : null;
-                                const mappedBy = dbRelation.manyToOneElems ? dbRelation.manyToOneElems.mappedBy : null;
-                                // NOTE: 'actor' or the 'repository' properties may be automatically populated
-                                // in the entity by this.validateRelationColumn
-                                if (parentMappedBy === dbProperty.name
-                                    || mappedBy === parentRelationProperty.name) {
-                                    // Always fix to the parent record
-                                    record[dbProperty.name] = parentRelationRecord;
-                                    // if (!propertyValue && !entity[dbProperty.name]) {
-                                    // 	// The @ManyToOne side of the relationship is missing, add it
-                                    // 	entity[dbProperty.name] = parentRelationEntity
-                                    // }
-                                }
-                            }
-                            const isActorProperty = this.dictionary.isActor(dbRelation.relationEntity);
-                            if (propertyValue) {
-                                if (isCreate && isActorProperty) {
-                                    throw new Error(`.actor property must not be populated for new objects`);
-                                }
-                                relatedEntities = [propertyValue];
-                            }
-                            else if (!isRelationNullable) {
-                                // Actor properties must be null when passed in
-                                if (!isCreate && !isActorProperty) {
-                                    throw new Error(`Non-nullable relation ${dbEntity.name}.${dbProperty.name} does not have value assigned`);
-                                }
-                            }
-                            else {
-                                console.warn(`Probably OK: Nullable @ManyToOne ${dbEntity.name}.${dbProperty.name} does not have anything assigned.`);
-                            }
-                            break;
-                        case EntityRelationType.ONE_TO_MANY:
-                            relationIsOneToMany = true;
-                            relatedEntities = propertyValue;
-                            break;
-                        default:
-                            throw new Error(`Unexpected relation type ${dbRelation.relationType}
-for ${dbEntity.name}.${dbProperty.name}`);
-                    } // switch dbRelation.relationType
-                    if (relatedEntities && relatedEntities.length) {
-                        const previousDbEntity = context.dbEntity;
-                        context.dbEntity = dbRelation.relationEntity;
-                        this.validate(relatedEntities, operatedOnEntityIndicator, missingRepositoryRecords, topLevelObjectRepositories, context, depth + 1, relationIsOneToMany, dbProperty, rootRelationRecord, record);
-                        context.dbEntity = previousDbEntity;
-                    }
-                } // if (dbProperty.relation // else its not a relation property
+                    repositoryAssignmentFromParentNeeded = this.processRelation(operatedOnEntityIndicator, missingRepositoryRecords, topLevelObjectRepositories, context, depth, fromOneToMany, parentRelationProperty, rootRelationRecord, parentRelationRecord, dbEntity, objectLevelRepositoryMapByGUID, record, isCreate, dbProperty, propertyValue);
+                }
                 else {
                     const dbColumn = dbProperty.propertyColumns[0].column;
                     if (dbProperty.isId) {
@@ -39865,7 +39783,7 @@ for ${dbEntity.name}.${dbProperty.name}`);
                         this.ensureIdValue(dbEntity, dbProperty, dbColumn, isCreate, isIdColumnEmpty);
                     }
                     else {
-                        if (isStub || isParentSchemaId) {
+                        if (isStub || isFromAnotherApp) {
                             if (propertyValue !== undefined) {
                                 throw new Error(`Unexpected non-@Id value Stub|ParentSchemaId|Deleted record.
 Property: ${dbEntity.name}.${dbProperty.name}, with "${this.entityStateManager.getUniqueIdFieldName()}":  ${operationUniqueId}`);
@@ -39873,14 +39791,116 @@ Property: ${dbEntity.name}.${dbProperty.name}, with "${this.entityStateManager.g
                         }
                     }
                     this.ensureNonRelationalValue(dbProperty, dbColumn, propertyValue);
-                } // else (dbProperty.relation
-            } // for (const dbProperty of dbEntity.properties)
-            if (!isPassThrough && !isStub && !isParentSchemaId) {
-                this.ensureRepositoryValidity(record, rootRelationRecord, parentRelationRecord, dbEntity, isCreate, repositoryAssignmentFromParentNeeded);
+                }
+            }
+            if (!isPassThrough && !isStub && !isFromAnotherApp) {
+                this.ensureRepositoryValidity(record, rootRelationRecord, parentRelationRecord, dbEntity, parentRelationProperty, isCreate, repositoryAssignmentFromParentNeeded);
             }
         } // for (const record of records)
     }
-    ensureRepositoryValidity(record, rootRelationRecord, parentRelationRecord, dbEntity, _isCreate, repositoryAssignmentFromParentNeeded) {
+    processRelation(operatedOnEntityIndicator, missingRepositoryRecords, topLevelObjectRepositories, context, depth, fromOneToMany, parentRelationProperty, rootRelationRecord, parentRelationRecord, dbEntity, objectLevelRepositoryMapByGUID, record, isCreate, dbProperty, propertyValue) {
+        let repositoryAssignmentFromParentNeeded = false;
+        const dbRelation = dbProperty.relation[0];
+        let relatedEntities = null;
+        let relationIsOneToMany = false;
+        let isRelationNullable = true;
+        switch (dbRelation.relationType) {
+            case EntityRelationType.MANY_TO_ONE:
+                // Id columns are for the parent (currently processed) entity and must be
+                // checked as part of this entity
+                if (dbProperty.isId) {
+                    let isMissingRepositoryProperty = false;
+                    this.applicationUtils.forEachColumnOfRelation(dbRelation, record, (dbColumn, columnValue, _propertyNameChains) => {
+                        if (dbColumn.notNull) {
+                            isRelationNullable = false;
+                        }
+                        if (this.isRepositoryColumnAndNewRepositoryNeed(dbEntity, dbProperty, dbColumn, isCreate, record, columnValue, context)) {
+                            isMissingRepositoryProperty = true;
+                        }
+                        else if (this.applicationUtils.isRepositoryId(dbColumn.name)) {
+                            const repository = record[dbProperty.name];
+                            if (!repository._localId || !repository.GUID) {
+                                throw new Error(`Repository must have a _localId and GUID assigned:
+hence, it must an existing repository that exists locally.`);
+                            }
+                            if (!objectLevelRepositoryMapByGUID.has(repository.GUID)) {
+                                objectLevelRepositoryMapByGUID.set(repository.GUID, repository);
+                                if (depth == 1) {
+                                    topLevelObjectRepositories.push(repository);
+                                }
+                            }
+                        }
+                    }, false);
+                    if (isMissingRepositoryProperty) {
+                        // TODO: document that creating a new repository will automatically
+                        // populate it in all objects passed to save that don't have a
+                        // repository record reference
+                        // TODO: document that if no new repository record is created
+                        // then a top level object must have a repository record reference.
+                        // Then all nested records without a repository record reference
+                        // will have that repository assigned
+                        if (!context.rootTransaction.newRepository) {
+                            repositoryAssignmentFromParentNeeded = true;
+                            missingRepositoryRecords.push({
+                                record,
+                                repositoryPropertyName: dbProperty.name
+                            });
+                        }
+                        else {
+                            record[dbProperty.name] = context.rootTransaction.newRepository;
+                        }
+                    }
+                } // if (dbProperty.isId) {
+                if (fromOneToMany) {
+                    const parentOneToManyElems = parentRelationProperty.relation[0].oneToManyElems;
+                    const parentMappedBy = parentOneToManyElems ? parentOneToManyElems.mappedBy : null;
+                    const mappedBy = dbRelation.manyToOneElems ? dbRelation.manyToOneElems.mappedBy : null;
+                    // NOTE: 'actor' or the 'repository' properties may be automatically populated
+                    // in the entity by this.validateRelationColumn
+                    if (parentMappedBy === dbProperty.name
+                        || mappedBy === parentRelationProperty.name) {
+                        // Always fix to the parent record
+                        record[dbProperty.name] = parentRelationRecord;
+                        // if (!propertyValue && !entity[dbProperty.name]) {
+                        // 	// The @ManyToOne side of the relationship is missing, add it
+                        // 	entity[dbProperty.name] = parentRelationEntity
+                        // }
+                    }
+                }
+                const isActorProperty = this.dictionary.isActor(dbRelation.relationEntity);
+                if (propertyValue) {
+                    if (isCreate && isActorProperty) {
+                        throw new Error(`.actor property must not be populated for new objects`);
+                    }
+                    relatedEntities = [propertyValue];
+                }
+                else if (!isRelationNullable) {
+                    // Actor properties must be null when passed in
+                    if (!isCreate && !isActorProperty) {
+                        throw new Error(`Non-nullable relation ${dbEntity.name}.${dbProperty.name} does not have value assigned`);
+                    }
+                }
+                else {
+                    console.warn(`Probably OK: Nullable @ManyToOne ${dbEntity.name}.${dbProperty.name} does not have anything assigned.`);
+                }
+                break;
+            case EntityRelationType.ONE_TO_MANY:
+                relationIsOneToMany = true;
+                relatedEntities = propertyValue;
+                break;
+            default:
+                throw new Error(`Unexpected relation type ${dbRelation.relationType}
+for ${dbEntity.name}.${dbProperty.name}`);
+        } // switch dbRelation.relationType
+        if (relatedEntities && relatedEntities.length) {
+            const previousDbEntity = context.dbEntity;
+            context.dbEntity = dbRelation.relationEntity;
+            this.validate(relatedEntities, operatedOnEntityIndicator, missingRepositoryRecords, topLevelObjectRepositories, context, depth + 1, relationIsOneToMany, dbProperty, rootRelationRecord, record);
+            context.dbEntity = previousDbEntity;
+        }
+        return repositoryAssignmentFromParentNeeded;
+    }
+    ensureRepositoryValidity(record, rootRelationRecord, parentRelationRecord, dbEntity, parentRelationProperty, isCreate, repositoryAssignmentFromParentNeeded) {
         if (!dbEntity.isAirEntity) {
             return;
         }
@@ -39915,46 +39935,22 @@ in object graph does not have a repository assigned
             // across parent and child records
             return;
         }
-        // NOTE: This rule is currently disabled - to can create new records
-        // and assign them to existing repositories that are different from 
-        // repositories of paret records (or assign it the newly created repository).
-        // NOTE: it is possible to have records in the same repository that
-        // cannot be joined together in queries, so there is no need to check a valid
-        // path from this records to all other records passed to this save call that
-        // have the same repository.
-        // The disabled rule:
-        // A new record cannot be created - it has a repository that isn't:
-        // * Repository found in it's parent record,
-        // * a new Repository,
-        // 
-        // So a new record is being created and either has an explicitly
-        // assigned a Repository or has the sole (one and only per current rules)
-        // new Repository that is created in the (root) transaction.
-        /* 		if (_isCreate) {
-                    throw new Error(`
-        A newly created '${dbEntity.name}' record
-        is being assigned to Repository _localId ${airEntity.repository._localId} (GUID: ${airEntity.repository.GUID})
-        This is because it is being referenced via ${parentRelationProperty.entity.name}.${parentRelationProperty.name},
-        from a record of Repository _localId ${parentRelationRecord.repository._localId} (GUID: ${parentRelationRecord.repository.GUID})
-        
-        Did you mean to set this record's Repository to be the same one
-        as the Repository of the referencing (parent) record?
-        `)
-                } */
-        // NOTE: the below commented out code is for scenario where records
-        // via @ManyToOne links that point to other repositories are copied
-        // into the referencing repository
-        // If it doesn't then it is a reference to another repository - switch
-        // the record to the parent repository and set the sourceRepositoryValue
-        // airEntity.repository = rootRelationRecord.repository
-        // airEntity.copied = true
-        // Flip the state of this record to EntityState.CREATE this record now
-        // has to be created in the referencing repository
-        // airEntity[this.entityStateManager.getStateFieldName()] = EntityState.CREATE
-        // NOTE: If the child record is not provided and it's an optional
-        // @ManyToOne() it will be treated as if no record is there.  That is
-        // probaby the only correct way to handle it and a warning is
-        // shown to the user in this case
+        if (isCreate) {
+            throw new Error(`
+A newly created '${dbEntity.name}' record
+is being assigned to Repository _localId ${airEntity.repository._localId}
+	(GUID: ${airEntity.repository.GUID})
+This is because it is being referenced via:
+	${parentRelationProperty.entity.name}.${parentRelationProperty.name},
+from a record of Repository _localId ${parentRelationRecord.repository._localId}
+	(GUID: ${parentRelationRecord.repository.GUID})
+		
+Did you mean to set this record's Repository to be the same one
+as the Repository of the referencing (parent) record?
+		`);
+        }
+        // Record will be copied into the Repository of the parent record
+        airEntity.copied = true;
     }
     isRepositoryColumnAndNewRepositoryNeed(dbEntity, dbProperty, dbColumn, isCreate, entity, columnValue, context) {
         if (!dbColumn.idIndex && dbColumn.idIndex !== 0) {
@@ -41002,7 +40998,7 @@ var EntityState;
     EntityState["CREATE"] = "CREATE";
     EntityState["DATE"] = "DATE";
     EntityState["DELETE"] = "DELETE";
-    EntityState["PARENT_SCHEMA_ID"] = "PARENT_SCHEMA_LID";
+    EntityState["FROM_ANOTHER_APP"] = "PARENT_SCHEMA_LID";
     EntityState["STUB"] = "STUB";
     EntityState["UPDATE"] = "UPDATE";
 })(EntityState || (EntityState = {}));
@@ -41675,16 +41671,16 @@ class EntityStateManager {
     isStub(entity) {
         return this.getEntityState(entity) === EntityState$1.STUB;
     }
-    isParentSchemaId(entity) {
+    isFromAnotherApp(entity) {
         return this.getEntityState(entity) ===
-            EntityState$1.PARENT_SCHEMA_ID;
+            EntityState$1.FROM_ANOTHER_APP;
     }
     isPassThrough(entity) {
         return this.getEntityState(entity) === EntityState$1.PASS_THROUGH;
     }
     markAsOfParentSchema(entity) {
         entity[EntityStateManager.STATE_FIELD] =
-            EntityState$1.PARENT_SCHEMA_ID;
+            EntityState$1.FROM_ANOTHER_APP;
     }
     markForDeletion(entity) {
         entity[EntityStateManager.STATE_FIELD] = EntityState$1.DELETE;
@@ -41714,7 +41710,7 @@ class EntityStateManager {
         return EntityStateManager.STATE_FIELD;
     }
     getEntityStateTypeAsFlags(entity, dbEntity) {
-        let isCreate, isDelete, isParentSchemaId, isPassThrough, isResultDate, isStub, isUpdate;
+        let isCreate, isDelete, isFromAnotherApp, isPassThrough, isResultDate, isStub, isUpdate;
         const entityState = this.getEntityState(entity);
         switch (entityState) {
             case EntityState$1.CREATE:
@@ -41723,8 +41719,8 @@ class EntityStateManager {
             case EntityState$1.DELETE:
                 isDelete = true;
                 break;
-            case EntityState$1.PARENT_SCHEMA_ID:
-                isParentSchemaId = true;
+            case EntityState$1.FROM_ANOTHER_APP:
+                isFromAnotherApp = true;
                 break;
             case EntityState$1.PASS_THROUGH:
                 isPassThrough = true;
@@ -41751,7 +41747,7 @@ class EntityStateManager {
         return {
             isCreate,
             isDelete,
-            isParentSchemaId,
+            isFromAnotherApp,
             isPassThrough,
             // isResult,
             isResultDate,
